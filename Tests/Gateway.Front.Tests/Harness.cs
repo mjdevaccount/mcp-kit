@@ -166,14 +166,65 @@ internal sealed class Harness : IAsyncDisposable
         return dll;
     }
 
-    /// <summary>What register.ps1 does last: write current.txt naming the new build.</summary>
-    public void Register(string build)
-    {
-        var dll = Dll(build);
-        File.WriteAllText(PointerPath, dll + "\n");
+    /// <summary>
+    /// What register.ps1 does last (scripts/gateway-pointer-write.ps1): a WHOLE-FILE swap of
+    /// current.txt naming the new build. The content AND its write time are set on a temp file and
+    /// moved over current.txt in one step, so the watcher sees the old registration or the new one,
+    /// never a half. Written in place (content, then the time), a poll between the two read a first
+    /// stamp and the time a second one: TWO registrations of one build, two swaps, an extra child
+    /// (a CI run, 2026-12-05, StarvationTests saw 4 live children for 3 registrations).
+    /// </summary>
+    public void Register(string build) =>
         // Two writes in the same clock tick must still read as two registrations.
-        File.SetLastWriteTimeUtc(PointerPath, DateTime.UtcNow.AddMilliseconds(Interlocked.Increment(ref _stampTick)));
+        SwapPointer(PointerPath, Dll(build), DateTime.UtcNow.AddMilliseconds(Interlocked.Increment(ref _stampTick)));
+
+    /// <summary>
+    /// gateway-pointer-write.ps1's swap, with the write time chosen: current.txt.tmp gets the content
+    /// and the time, then File.Move (first registration) or File.Replace (after) puts it in place in
+    /// one step. A front's poll never refuses it: the reader shares Delete, and File.Replace lands
+    /// over a file held that way (checked 2026-12-05; File.Move with overwrite does NOT, it throws
+    /// UnauthorizedAccessException). Something holding current.txt WITHOUT delete-sharing (an
+    /// editor, a scanner) does refuse it, so like the script it retries by attempt count, and like
+    /// the script it never leaves the .tmp behind.
+    ///
+    /// WHOLE OR NOT AT ALL, CHECKED ON EVERY CALL: until that one step, current.txt must still be the
+    /// previous registration, byte for byte and to the tick. The in-place write (content, then the
+    /// time) gave a poll between the two a stamp nobody registered, and the front swapped twice for
+    /// one registration. It is refused here, so every test that registers pins it.
+    /// </summary>
+    public static void SwapPointer(string pointer, string dll, DateTime writtenUtc)
+    {
+        var tmp = pointer + ".tmp";
+        var before = PointerNow(pointer);
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.WriteAllText(tmp, dll + "\n");
+                    File.SetLastWriteTimeUtc(tmp, writtenUtc);
+                    if (PointerNow(pointer) != before)
+                        throw new InvalidOperationException("current.txt changed before its swap: a registration must reach it in ONE whole-file step");
+                    if (before is null) File.Move(tmp, pointer);
+                    else File.Replace(tmp, pointer, null);
+                    return;
+                }
+                catch (Exception ex) when (attempt < 200 && ex is IOException or UnauthorizedAccessException)
+                {
+                    Thread.Sleep(1);
+                }
+            }
+        }
+        finally
+        {
+            try { File.Delete(tmp); } catch (Exception) { /* a test's root is deleted whole at dispose */ }
+        }
     }
+
+    /// <summary>current.txt's content and write time, or null when there is none yet.</summary>
+    private static (string Text, DateTime WrittenUtc)? PointerNow(string pointer) =>
+        File.Exists(pointer) ? (File.ReadAllText(pointer), File.GetLastWriteTimeUtc(pointer)) : null;
 
     /// <summary>
     /// SYNCHRONOUS on purpose: an async write to an anonymous pipe is a pool thread blocked in a

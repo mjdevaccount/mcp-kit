@@ -58,7 +58,8 @@ class Mutant:
 
 
 def source(m: Mutant) -> pathlib.Path:
-    return SRC / m.file if m.runner == "dotnet" else ROOT / m.file
+    # A dotnet mutant of the TEST harness itself (Tests/...) names its file from the repo root.
+    return SRC / m.file if m.runner == "dotnet" and not m.file.startswith("Tests/") else ROOT / m.file
 
 
 MUTANTS: tuple[Mutant, ...] = (
@@ -253,7 +254,44 @@ MUTANTS: tuple[Mutant, ...] = (
            "if (sentInit && !_initializedSeen && _parked.Count > 0 && _parked[0].Method == \"notifications/initialized\")",
            "if (false && sentInit && _parked.Count > 0)",
            ("State11_notifications_initialized_PARKED_while_no_child_serves",)),
-
+    # A CI failure (2026-12-05): the stamp's time was read by PATH before the content was
+    # opened, so a registration between the two made a stamp nobody wrote -- two swaps, an extra
+    # child, for one registration. The mutant IS the earlier reader (time by path BEFORE the
+    # open, no re-check), with the test seam at the same point: after the time, before the content.
+    Mutant("pointer-time-by-path-before-open", "a reading's time and dll come from ONE registration",
+           "GatewayPointer.cs",
+           "            using (var fs = new FileStream(PointerPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))\n"
+           "            {\n"
+           "                DateTime Written() => File.GetLastWriteTimeUtc(fs.SafeFileHandle);\n"
+           "                written = Written();\n"
+           "                AfterTimeTaken?.Invoke();\n"
+           "                using var sr = new StreamReader(fs, leaveOpen: true);\n"
+           "                dll = sr.ReadToEnd().Trim();\n"
+           "                if (Written() != written)\n"
+           "                    return new PointerReading(null, default, \"pointer is being written; read again next poll\");\n"
+           "            }\n",
+           "            written = new FileInfo(PointerPath).LastWriteTimeUtc;\n"
+           "            AfterTimeTaken?.Invoke();\n"
+           "            using (var fs = new FileStream(PointerPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))\n"
+           "            using (var sr = new StreamReader(fs))\n"
+           "                dll = sr.ReadToEnd().Trim();\n",
+           ("A_registration_landing_mid_poll_never_pairs", "A_write_in_place_landing_mid_poll_is_an_error")),
+    # The same double stamp from the TEST side: the harness registered in place (content, then the
+    # time). StarvationTests -- every test that registers -- must refuse it.
+    Mutant("harness-register-in-place", "the harness registers in ONE whole-file step, as register.ps1 does",
+           "Tests/Gateway.Front.Tests/Harness.cs",
+           "                    File.WriteAllText(tmp, dll + \"\\n\");\n",
+           "                    File.WriteAllText(pointer, dll + \"\\n\");\n"
+           "                    File.SetLastWriteTimeUtc(pointer, writtenUtc);\n"
+           "                    File.WriteAllText(tmp, dll + \"\\n\");\n",
+           ("No_pool_thread_is_parked_on_a_pipe_while_children_sit_idle",)),
+    # A review (2026-12-05): a watcher read of current.txt that failed was dropped without a
+    # trace; a front that could never read its pointer looked like one with nothing to swap.
+    Mutant("pointer-read-error-silent", "a failed pointer read is counted and dated in the state file",
+           "Relay.Swap.cs",
+           "        NotePointerRead(reading);\n",
+           "",
+           ("A_pointer_the_watcher_cannot_read_is_counted",)),
 )
 
 
