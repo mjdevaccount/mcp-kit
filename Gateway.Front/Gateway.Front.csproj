@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The STABLE FRONT of the stdio gateway (scripts/register.ps1, README "Self-refresh").
+       Deliberately ZERO package references: the front is the one piece a session cannot swap
+       without a restart, so it must change rarely and load nothing that changes often. -->
+  <PropertyGroup>
+    <RootNamespace>Mcp.Gateway.Front</RootNamespace>
+    <AssemblyName>Mcp.Gateway.Front</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Copied (transitively) into every gateway build dir. stale-process-scan.ps1 reads it to
+         tell a front-capable build from a pre-front one, and a front on older front code from
+         the current one. Must equal FrontInfo.Version (a unit test pins it). -->
+    <None Include="FRONT-VERSION.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mcp.Gateway.Front.Tests" />
+  </ItemGroup>
+
+</Project>

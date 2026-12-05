@@ -1,0 +1,21 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <!-- Pin the dependency graph. Every project writes a packages.lock.json that is COMMITTED, so a
+       restore resolves the exact transitive set that was reviewed. CI restores in locked mode and
+       FAILS on drift. After a deliberate version bump, re-resolve and commit the lock files:
+           dotnet restore McpKit.sln /p:RestoreForceEvaluate=true
+       A consumer that builds these projects from a source pin restores against the same files. -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+</Project>

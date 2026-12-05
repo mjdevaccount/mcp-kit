@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Mcp.Core</RootNamespace>
+    <AssemblyName>Mcp.Core</AssemblyName>
+  </PropertyGroup>
+
+</Project>
