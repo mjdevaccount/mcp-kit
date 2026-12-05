@@ -1,0 +1,122 @@
+# mcp-kit CI. GitHub-HOSTED runners only (ubuntu-latest, windows-latest): no self-hosted runner,
+# no merge queue. `ci` is the one required check: green only when every job above it is.
+#
+#   dotnet (ubuntu)   locked restore, build, test (the [WindowsFact] tests report SKIPPED here),
+#                     gateway_front_mutants.py --selftest, scoped_search.py --selftest
+#   dotnet (windows)  the same, and NONE may skip: job objects, PE checks and the User-scope env
+#                     really run here; plus the three gateway scripts' -SelfTest under Windows
+#                     PowerShell 5.1, the host they run on; scoped_search.py --selftest (job objects)
+#   consumer-words    no deny-listed consumer word, email or address in the tree (ci-kit)
+#   history           the same rule over every blob, path, message and identity on HEAD's ancestry
+#   gitleaks          secrets, tree and full history (ci-kit)
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dotnet:
+    name: dotnet (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore (locked -- the committed lock files are the contract)
+        run: dotnet restore McpKit.sln --locked-mode
+      - name: Build
+        run: dotnet build McpKit.sln -c Release --no-restore
+      - name: Test (on Windows none may skip)
+        shell: bash
+        env:
+          OS_NAME: ${{ runner.os }}
+        run: |
+          set -o pipefail
+          dotnet test McpKit.sln -c Release --no-build --nologo 2>&1 | tee "$RUNNER_TEMP/test.log"
+          summary=$(grep -E '(Passed|Failed)! +- +Failed: +[0-9]+, +Passed: +[0-9]+, +Skipped: +[0-9]+' "$RUNNER_TEMP/test.log" || true)
+          [ -n "$summary" ] || { echo "::error::no test summary: the tests did not run"; exit 1; }
+          if [ "$OS_NAME" = Windows ]; then
+            skipped=$(printf '%s\n' "$summary" | sed -E 's/.*Skipped: +([0-9]+).*/\1/' | awk '{s+=$1} END {print s+0}')
+            [ "$skipped" -eq 0 ] || { echo "::error::$skipped test(s) SKIPPED on Windows, where every one must run"; exit 1; }
+          fi
+      - name: Gateway.Front mutants still match the source (gateway_front_mutants.py --selftest)
+        if: runner.os == 'Linux'
+        run: python3 scripts/gateway_front_mutants.py --selftest
+      - name: Scoped search stays tracked-only, bounded and leaves no orphans (scoped_search.py --selftest)
+        run: '"$(command -v python3 || command -v python)" tools/scoped_search.py --selftest'
+        shell: bash
+      - name: Slot copy over held DLLs, all or nothing (sync-gateway-slot.ps1 -SelfTest, Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/sync-gateway-slot.ps1 -SelfTest
+      - name: Build prune never deletes a build a live front may load (gateway-live-prune.ps1 -SelfTest, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/gateway-live-prune.ps1 -SelfTest
+      - name: Pointer swap retries a held current.txt and never leaks .tmp (gateway-pointer-write.ps1 -SelfTest, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/gateway-pointer-write.ps1 -SelfTest
+
+  consumer-words:
+    permissions:
+      contents: read
+    uses: mjdevaccount/ci-kit/.github/workflows/consumer-words.yml@v1
+    with:
+      runner: '"ubuntu-latest"'
+      args: --deny ci/consumer-words.json --path .
+
+  history:
+    name: consumer-words history
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: no deny-listed word, email or address anywhere on HEAD's ancestry
+        uses: mjdevaccount/ci-kit@v1
+        with:
+          tool: ci-consumer-words-history
+          args: --deny ci/consumer-words.json
+
+  gitleaks:
+    permissions:
+      contents: read
+    uses: mjdevaccount/ci-kit/.github/workflows/gitleaks.yml@v1
+    with:
+      mode: history
+
+  ci:
+    name: ci
+    if: always()
+    needs: [dotnet, consumer-words, history, gitleaks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
