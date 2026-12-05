@@ -12,6 +12,7 @@ on a Windows workstation, in C# (.NET 10) and PowerShell.
 | `scripts/gateway-pointer-write.ps1` | Atomically points `current.txt` at a new build, retrying a pointer another process holds open, never leaving a `.tmp`. |
 | `scripts/gateway-live-prune.ps1` | Prunes old builds under the live directory, never one a running front may still load. |
 | `scripts/sync-gateway-slot.ps1` | Copies a build into a FIXED directory (for clients that remember one launch path), over DLLs that running processes hold open, all or nothing. |
+| `tools/scoped_search.py` | Searches MANY git checkouts at once: tracked files only (`git grep`, or a ref such as `origin/main`), bounded (jobs, per-checkout timeout, result cap that counts what it cut) and with no orphans (Windows kill-on-close job objects; Linux death signal). Checkouts come from a JSON config or `--root` + `--repos`; exit 0 hits / 1 none / 2 could not look. Stdlib only; `search()` is importable for an MCP wrapper. |
 | `scripts/gateway_front_mutants.py` | Re-breaks each known Gateway.Front fix by a named source mutation and requires the tests that claim it to fail. |
 
 Every script has a `-SelfTest` / `--selftest`.
