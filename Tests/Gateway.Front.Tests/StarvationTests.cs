@@ -112,7 +112,7 @@ public class StarvationTests
             await h.WaitServingAsync(b, TimeSpan.FromSeconds(60));
         }
         Assert.Equal("echo:build3", await h.CallAsync("echo"));
-        Assert.Equal(3, h.Relay.LiveChildren);
+        Assert.True(h.Relay.LiveChildren == 3, "expected 3 live children, saw " + h.Relay.LiveChildren + h.Diagnose());
         await Task.Delay(300, TestContext.Current.CancellationToken);
         var (parked, detail) = await ParkedPoolThreadsAsync(30, stopAt: baseline + 2);
         detail += " (harnesses open: " + Harness.Open + ")";

@@ -36,21 +36,46 @@ public sealed class GatewayPointer
         return new GatewayPointer(null);
     }
 
+    /// <summary>
+    /// The reading of a front with NO pointer (no Gateway/bin above it): a fact of its install, not
+    /// a failed read. The relay does not count it as one (Relay.NotePointerRead).
+    /// </summary>
+    public const string NoPointer = "no Gateway/bin above the front; nothing to watch";
+
+    /// <summary>
+    /// TESTS ONLY: runs once the reading has taken its write time and before it reads the content.
+    /// A registration a test lands HERE is one landing in the middle of a poll, deterministically.
+    /// </summary>
+    internal Action? AfterTimeTaken { get; set; }
+
     public PointerReading Read()
     {
-        if (PointerPath is null) return new PointerReading(null, default, "no Gateway/bin above the front; nothing to watch");
+        if (PointerPath is null) return new PointerReading(null, default, NoPointer);
         try
         {
-            var info = new FileInfo(PointerPath);
-            if (!info.Exists) return new PointerReading(null, default, "pointer missing: " + PointerPath);
-            var written = info.LastWriteTimeUtc;
+            if (!File.Exists(PointerPath)) return new PointerReading(null, default, "pointer missing: " + PointerPath);
             // Share EVERYTHING: every open session's front polls this file, and File.ReadAllText's
             // FileShare.Read made register.ps1's write fail with "being used by another process"
             // whenever it landed inside a read (stress run 2026-11-14, 2 of 36 suite runs).
+            // THE STAMP'S TWO HALVES COME FROM ONE FILE. The write time used to be read by PATH
+            // before the content was opened, so a registration landing between the two (the
+            // whole-file swap of gateway-pointer-write.ps1) produced "OLD time | NEW dll": a stamp
+            // no registration ever wrote, and the front swapped twice for one registration (the
+            // second child held for the whole probation). Read through the open handle, the time
+            // and the content belong to the same file; a time that moves while the content is read
+            // is a write in place, still in progress: not a stamp, the next poll reads it again.
             string dll;
+            DateTime written;
             using (var fs = new FileStream(PointerPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var sr = new StreamReader(fs))
+            {
+                DateTime Written() => File.GetLastWriteTimeUtc(fs.SafeFileHandle);
+                written = Written();
+                AfterTimeTaken?.Invoke();
+                using var sr = new StreamReader(fs, leaveOpen: true);
                 dll = sr.ReadToEnd().Trim();
+                if (Written() != written)
+                    return new PointerReading(null, default, "pointer is being written; read again next poll");
+            }
             if (dll.Length == 0) return new PointerReading(null, written, "pointer empty");
             return File.Exists(dll)
                 ? new PointerReading(Path.GetFullPath(dll), written, null)

@@ -241,6 +241,110 @@ public class GatewayPointerTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>A pointer at <paramref name="dll"/> written at <paramref name="time"/>, and a reader of it.</summary>
+    private static (string Ptr, GatewayPointer Reader) PointerAt(string dir, string dll, DateTime time)
+    {
+        var ptr = Path.Combine(dir, "current.txt");
+        Harness.SwapPointer(ptr, dll, time);
+        return (ptr, new GatewayPointer(ptr));
+    }
+
+    private static string NewDll(string dir, string name)
+    {
+        var dll = Path.Combine(dir, name + ".dll");
+        File.WriteAllText(dll, "");
+        return dll;
+    }
+
+    private static readonly DateTime TA = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime TB = new(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Two registrations, a.dll and b.dll, in a fresh dir; current.txt registers a.dll at TA.
+    /// The body gets the pointer path, b.dll and the reader; the dir is gone afterwards.</summary>
+    private static void WithPointerAtA(Action<string, string, GatewayPointer> body)
+    {
+        var dir = NewDir();
+        try
+        {
+            var (a, b) = (NewDll(dir, "a"), NewDll(dir, "b"));
+            var (ptr, g) = PointerAt(dir, a, TA);
+            body(ptr, b, g);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>
+    /// A REGISTRATION LANDING MID-POLL: the whole-file swap lands after the reading
+    /// took its write time and before it read the content -- placed there by the reader's seam, so
+    /// it happens on every run. The reading is the registration it opened, whole: time AND dll of
+    /// A. The old reader took the time by path, then opened the NEW file: "A's time | B's dll", a
+    /// stamp nobody wrote, and the front swapped twice for one registration.
+    /// </summary>
+    [Fact]
+    public void A_registration_landing_mid_poll_never_pairs_one_registrations_time_with_anothers_dll()
+    {
+        WithPointerAtA((ptr, b, g) =>
+        {
+            var landed = 0;
+            g.AfterTimeTaken = () => { if (landed++ == 0) Harness.SwapPointer(ptr, b, TB); };
+            var mid = g.Read();
+            var next = g.Read();
+            Assert.Equal(2, landed);
+            Assert.Null(mid.Error);
+            Assert.Equal((TA, "a.dll"), (mid.WrittenUtc, Path.GetFileName(mid.Dll)));
+            Assert.Null(next.Error);
+            Assert.Equal((TB, "b.dll"), (next.WrittenUtc, Path.GetFileName(next.Dll)));
+        });
+    }
+
+    /// <summary>
+    /// A WRITE IN PLACE LANDING MID-POLL (content, then the time, the way the test harness used to
+    /// register): the reading saw the time move while it read, so it is an ERROR (read again next
+    /// poll), never a stamp. The old reader returned "A's time | B's dll" as a registration.
+    /// </summary>
+    [Fact]
+    public void A_write_in_place_landing_mid_poll_is_an_error_never_a_stamp()
+    {
+        WithPointerAtA((ptr, b, g) =>
+        {
+            var landed = 0;
+            g.AfterTimeTaken = () =>
+            {
+                if (landed++ > 0) return;
+                using (var w = new FileStream(ptr, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    w.SetLength(0);
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(b + "\n");
+                    w.Write(bytes);
+                }
+                File.SetLastWriteTimeUtc(ptr, TB);
+            };
+            var mid = g.Read();
+            var next = g.Read();
+            Assert.Equal(2, landed);
+            Assert.Null(Path.GetFileName(mid.Dll));
+            Assert.Contains("being written", mid.Error);
+            Assert.Null(next.Error);
+            Assert.Equal((TB, "b.dll"), (next.WrittenUtc, Path.GetFileName(next.Dll)));
+        });
+    }
+
+    /// <summary>
+    /// The harness registers the way gateway-pointer-write.ps1 does: whole-file, the .tmp never
+    /// left behind, and current.txt is the PREVIOUS registration until the one step that swaps it.
+    /// </summary>
+    [Fact]
+    public void The_harness_registers_whole_file_and_leaves_no_tmp()
+    {
+        WithPointerAtA((ptr, b, g) =>
+        {
+            Harness.SwapPointer(ptr, b, TB);
+            var r = g.Read();
+            Assert.Equal((TB, "b.dll"), (r.WrittenUtc, Path.GetFileName(r.Dll)));
+            Assert.False(File.Exists(ptr + ".tmp"), "current.txt.tmp left behind");
+        });
+    }
+
     [Fact]
     public void A_pointer_to_a_missing_dll_is_an_error_not_a_swap_target()
     {

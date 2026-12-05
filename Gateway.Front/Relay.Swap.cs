@@ -110,6 +110,7 @@ public sealed partial class Relay
     private async Task TickAsync(CancellationToken ct)
     {
         var reading = SafeReadPointer();
+        NotePointerRead(reading);
         bool noChild, proven, initDead;
         string? served, failed, bad;
         string target;
@@ -164,6 +165,39 @@ public sealed partial class Relay
         }
         if (now < nextRetry) return;
         await SwapAsync("retry", reading.Dll!, reading.Stamp, SpawnKind.Registered, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A watcher read of current.txt that returned an error is NOT a quiet "nothing changed": it is
+    /// counted, and a run of them is dated, in the state file (pointer_read_errors,
+    /// pointer_unreadable_since -- the census pages an old run). It used to be dropped without a
+    /// trace, so a front that could never read its pointer looked exactly like one with nothing to
+    /// swap. Logged and persisted on the TRANSITIONS only (a new run, a new error, the recovery);
+    /// the count rides the heartbeat's writes. A front with NO pointer has nothing to read: that is
+    /// its install (said once at start), never a run of failures that grows forever.
+    /// </summary>
+    private void NotePointerRead(PointerReading r)
+    {
+        if (r.Error == GatewayPointer.NoPointer) return;
+        bool transition;
+        lock (_lock)
+        {
+            if (r.Error is null)
+            {
+                transition = _state.PointerUnreadableSince is not null;
+                _state.PointerUnreadableSince = null;
+            }
+            else
+            {
+                _state.PointerReadErrors++;
+                transition = _state.PointerUnreadableSince is null || _state.PointerLastError != r.Error;
+                _state.PointerUnreadableSince ??= UtcNow;
+                _state.PointerLastError = r.Error;
+            }
+        }
+        if (!transition) return;
+        _log(r.Error is null ? "pointer readable again" : "pointer read failed (" + r.Error + "); no registration can be seen until it reads");
+        Persist();
     }
 
     /// <summary>The way back is gone from disk: said once in the state file (the census pages it) and the log.</summary>

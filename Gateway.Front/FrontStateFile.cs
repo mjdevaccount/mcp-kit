@@ -80,6 +80,20 @@ public sealed class FrontState
 
     [JsonPropertyName("watcher_errors")] public int WatcherErrors { get; set; }
     [JsonPropertyName("watcher_last_error")] public string? WatcherLastError { get; set; }
+
+    /// <summary>
+    /// Watcher reads of current.txt that returned an ERROR, not a stamp (missing, unreadable, being
+    /// written, naming a missing DLL), since the front started. A front that cannot read its pointer
+    /// never sees a registration, and a re-registration of the SAME build (a credential rotation)
+    /// moves no DLL, so the census's process table cannot see that it was missed either.
+    /// </summary>
+    [JsonPropertyName("pointer_read_errors")] public int PointerReadErrors { get; set; }
+
+    /// <summary>When the CURRENT run of failed reads began; null once a read returns a stamp. The census pages an old one.</summary>
+    [JsonPropertyName("pointer_unreadable_since")] public DateTime? PointerUnreadableSince { get; set; }
+
+    /// <summary>The last read error's own words (kept after a recovery, as history).</summary>
+    [JsonPropertyName("pointer_last_error")] public string? PointerLastError { get; set; }
     [JsonPropertyName("written_at")] public DateTime WrittenAt { get; set; }
 
     /// <summary>

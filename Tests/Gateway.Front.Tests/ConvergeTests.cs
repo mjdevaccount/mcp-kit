@@ -285,4 +285,49 @@ public class ConvergeTests
         Assert.Equal("echo:build1", await h.CallAsync("echo"));
         await h.WaitUntilAsync(() => h.Sink.Last?.SessionInitFailed is null, "session_init_failed cleared");
     }
+
+    /// <summary>
+    /// A POINTER THE FRONT CANNOT READ is never silent (review, 2026-12-05): every failed read
+    /// is counted, a run of them is dated in the state file (the census pages an old one), the log
+    /// says it once, and a good read ends the run. It used to look exactly like "nothing changed".
+    /// </summary>
+    [Fact]
+    public async Task A_pointer_the_watcher_cannot_read_is_counted_and_dated_in_the_state_file_until_it_reads()
+    {
+        var l = new InProcLauncher();
+        var broken = true;
+        string? path = null;
+        await using var h = New(l, pointer: () => Volatile.Read(ref broken)
+            ? new PointerReading(null, default, "pointer unreadable: held by a test")
+            : new GatewayPointer(Volatile.Read(ref path)).Read());
+        path = h.PointerPath;
+        await h.WaitServingAsync("build1");   // the fallback DLL: the pointer has never read
+        await h.WaitUntilAsync(() => h.Sink.Last is { PointerUnreadableSince: not null, PointerReadErrors: >= 3 },
+            "three failed reads counted, the run dated");
+        Assert.Equal("pointer unreadable: held by a test", h.Sink.Last!.PointerLastError);
+        Assert.Single(h.Log, x => x.Contains("pointer read failed (pointer unreadable: held by a test)"));
+
+        Volatile.Write(ref broken, false);
+        await h.WaitUntilAsync(() => h.Sink.Last is { PointerUnreadableSince: null }, "a good read ends the run");
+        var after = h.Sink.Last!;
+        Assert.True(after.PointerReadErrors >= 3, "the count is history, kept after the recovery");
+        Assert.Equal("pointer unreadable: held by a test", after.PointerLastError);
+        Assert.Single(h.Log, x => x.Contains("pointer readable again"));
+    }
+
+    /// <summary>
+    /// A front with NO pointer (no Gateway/bin above it) has nothing to read: not a failed read, so
+    /// no count that grows forever and no run of failures the census could page.
+    /// </summary>
+    [Fact]
+    public async Task A_front_with_no_pointer_is_not_a_run_of_failed_reads()
+    {
+        var l = new InProcLauncher();
+        await using var h = New(l, pointer: new GatewayPointer(null).Read);
+        await h.WaitServingAsync("build1");
+        await h.WaitUntilAsync(() => h.Sink.History().Count(s => s.WatcherTick is not null) >= 3, "three heartbeats written");
+        var last = h.Sink.Last!;
+        Assert.Equal(0, last.PointerReadErrors);
+        Assert.Null(last.PointerUnreadableSince);
+    }
 }
