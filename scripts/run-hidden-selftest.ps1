@@ -12,6 +12,8 @@
 #   3. the launcher is killed mid-run (what the limit does): the payload AND its grandchild die
 #      within seconds, the run record reads "killed", and kills.jsonl gains its audit row;
 #   4. (-Scheduler) the same through a REAL task's one-minute ExecutionTimeLimit.
+#   1b. a NAMED run (/run:<name>, how one shared payload serves many tasks) records under its
+#      name, hands the payload only its own arguments, and a bad name is refused;
 #   5. the TREE RULE on synthetic process tables (run-hidden-watch.ps1 -SelfTest): pids are
 #      reused, so a stranger holding a dead member's pid -- and its children -- is never killed.
 #
@@ -64,10 +66,11 @@ function Read-Pids([string]$file) {
     $null
 }
 # The launcher runs with USERPROFILE pointed at the scratch dir, so its records land there.
-function Start-Launcher([string]$payload, [string[]]$extra = @()) {
+function Start-Launcher([string]$payload, [string[]]$extra = @(), [string]$run = '') {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $wscript
-    $psi.Arguments = (@('//B', '//Nologo', "`"$launcher`"", "`"$payload`"") + ($extra | ForEach-Object { "`"$_`"" })) -join ' '
+    $named = @(if ($run) { "/run:$run" })
+    $psi.Arguments = (@('//B', '//Nologo', "`"$launcher`"") + $named + @("`"$payload`"") + ($extra | ForEach-Object { "`"$_`"" })) -join ' '
     $psi.UseShellExecute = $false
     $psi.EnvironmentVariables['USERPROFILE'] = $scratch
     [System.Diagnostics.Process]::Start($psi)
@@ -95,6 +98,25 @@ try {
     Check 'the watchdog stood down with the launcher' (Wait-Until { @(Watchdogs $p1).Count -eq 0 } 10)
     Check 'the watchdog left no arming file behind' (Wait-Until { @(Get-ChildItem $runs -Filter '*.watch').Count -eq 0 } 10)
     Check 'a normal exit writes no kill row' (-not (Test-Path (Join-Path $runs 'kills.jsonl')))
+
+    # -- 1b. a NAMED run (/run:<name>): a shared payload's runs must not overwrite each other ------
+    # The record and arming files take the run's name, not the payload's; the named argument is
+    # not handed to the payload; a name outside [A-Za-z0-9._-] is refused (exit 2) before anything runs.
+    $p1b = Join-Path $scratch 'shared.ps1'
+    Set-Content $p1b 'exit ($args.Count + 4)'
+    $l = Start-Launcher $p1b @('one') 'task-a.1'
+    $l.WaitForExit(60000) | Out-Null
+    Check 'a named run returns the payload''s code, its named argument not handed over' ($l.HasExited -and $l.ExitCode -eq 5)
+    $rf = Join-Path $runs 'task-a.1.json'
+    $r = if (Test-Path $rf) { Get-Content -Raw $rf | ConvertFrom-Json }
+    Check 'a named run records under its NAME, carrying it' ($r -and $r.run -eq 'task-a.1' -and $r.outcome -eq '5' -and $r.payload -eq $p1b)
+    Check 'a named run writes no record under the payload''s name' (-not (Test-Path (Join-Path $runs 'shared.json')))
+    Check 'a named run''s watchdog left no arming file' (Wait-Until { @(Get-ChildItem $runs -Filter 'task-a.1.*.watch').Count -eq 0 } 10)
+    $l = Start-Launcher $p1b @() 'bad*name'
+    $l.WaitForExit(30000) | Out-Null
+    Check 'a run name outside [A-Za-z0-9._-] is refused with exit 2, nothing recorded' ($l.HasExited -and $l.ExitCode -eq 2 -and -not (Test-Path (Join-Path $runs 'shared.json')))
+    $r1 = RunRecord $p1
+    Check 'an unnamed run still records under the payload''s name, its run field that name' ($r1 -and $r1.run -eq 'exits3')
 
     # -- 2. a detached child of a finished payload is left alone ----------------------------------
     $p2 = Join-Path $scratch 'leaves-child.ps1'

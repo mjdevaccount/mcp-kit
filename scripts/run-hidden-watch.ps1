@@ -50,6 +50,8 @@
 param(
     [string]$Nonce,
     [string]$Payload,
+    # the run's name (run-hidden.vbs /run:<name>); default the payload's base name
+    [string]$Run,
     [int]$PollSeconds = 4,
     [int]$SnapshotTimeoutSeconds = 20,
     # how long the launcher lookup is retried before this run is left unwatched (and says so)
@@ -139,7 +141,7 @@ trap {
     if ($armed) { Remove-Item -LiteralPath $armed -Force -ErrorAction SilentlyContinue }
     exit 3
 }
-$base   = [IO.Path]::GetFileNameWithoutExtension($Payload)
+$base   = if ($Run) { $Run } else { [IO.Path]::GetFileNameWithoutExtension($Payload) }
 $record = Join-Path $runs "$base.json"
 # The launcher reads this file's existence as "this run was watched".
 $armed  = Join-Path $runs "$base.$Nonce.watch"
