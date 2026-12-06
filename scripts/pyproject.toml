@@ -1,0 +1,14 @@
+# The kit's OWN python dependencies, for its CI selftests: what a kit script imports beyond the
+# stdlib. A consumer installs them from ITS lock (the kit is consumed by source, not as a package).
+#   uv lock --project scripts            after an edit (CI restores --locked: a stale lock is red)
+#   uv run --locked --project scripts python scripts/gh_net.py --selftest
+[project]
+name = "mcp-kit-scripts"
+version = "0.3.0"
+requires-python = ">=3.12"
+dependencies = [
+    "tenacity==9.2.1",  # gh_net.py: the retried read
+]
+
+[tool.uv]
+package = false
