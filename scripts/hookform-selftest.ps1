@@ -14,7 +14,7 @@
 #      through. Its positive assertions cannot pass unless the split script actually ran.
 # Exit 0 = all pass, 1 = a case failed, 2 = could not run (no python on PATH).
 $ErrorActionPreference = 'Stop'
-try { . (Join-Path $PSScriptRoot '_native.ps1') } catch { [Console]::Error.WriteLine("cannot load _native.ps1: $($_.Exception.Message) - nothing was checked"); exit 2 }
+try { . (Join-Path $PSScriptRoot '_native.ps1'); $null = Get-Command Invoke-Native -CommandType Function -ErrorAction Stop } catch { [Console]::Error.WriteLine("cannot load _native.ps1: $($_.Exception.Message) - nothing was checked"); exit 2 }
 . (Join-Path $PSScriptRoot '_hookform.ps1')
 
 $fails = New-Object System.Collections.Generic.List[string]
