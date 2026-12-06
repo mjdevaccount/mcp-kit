@@ -30,7 +30,7 @@ on a Windows workstation, in C# (.NET 10) and PowerShell.
 | `scripts/mcp_smoke.py` | Starts a stdio MCP server, handshakes it, checks expected tool names/count and the annotation floor: `--dll <Server.dll>`; `probe()` importable. |
 | `scripts/docker-desktop-start.ps1` | Starts Docker Desktop through a one-shot scheduled task, outside an app container that breaks its sockets. |
 
-### Shared libraries (v0.3.0, v0.4.0)
+### Shared libraries (v0.3.0 - v0.5.0)
 
 | piece | what it is |
 |---|---|
@@ -40,6 +40,8 @@ on a Windows workstation, in C# (.NET 10) and PowerShell.
 | `scripts/_hookform.ps1` | `ConvertTo-ExecHook` / `Format-Hook`: a settings.json hook written in exec form (command + args, no shell) from one command string, and read back for drift. |
 | `scripts/crash_exit.py` | `install()`: an uncaught exception -- a failed import at load time included -- exits 2 ("could not look") with one stderr line, never Python's 1 ("findings"); `SystemExit` passes through. Stdlib; import it or load it by path (`runpy.run_path`) under `python -I`. |
 | `scripts/_gh_read.ps1` | `Read-GitHubApi <path>`: the GitHub REST read for PowerShell -- authenticated `gh api` first (bounded by wall clock), anonymous only as fallback; `.Json` / `.Via` / `.Error`, every miss in its own words, IPv4 masked. Load after `_native.ps1`. |
+| `scripts/handoff_history.py` | A keyed note store never loses a replaced note: `on_write()` archives the previous text to an append-only, size-bounded JSONL and warns when a DIFFERENT writer (Claude Code host session, CLI session, then cwd) replaces it; `history_path(state, env_name=...)`, `format_history()`. Stdlib. |
+| `scripts/session_plumbing.py` | Which child processes of a Claude Code CLI are its own MCP servers and hooks (declared in its config files), not a running tool call: `signatures()`, `match()`, `split()`. Stdlib. |
 
 A consumer loads these from its pinned kit checkout and passes every specific (task names, list
 files, status paths) as parameters. Exit codes everywhere: 0 clean, 1 findings, 2 could not look.
