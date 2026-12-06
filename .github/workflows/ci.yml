@@ -6,7 +6,7 @@
 #   dotnet (windows)  the same, and NONE may skip: job objects, PE checks and the User-scope env
 #                     really run here; plus the three gateway scripts' -SelfTest under Windows
 #                     PowerShell 5.1, the host they run on; scoped_search.py --selftest (job objects)
-#   task tooling      every scripts/ selftest (spawn, mcp_smoke, pyshim, run-python-task, task-registry-audit, register-tasks, native-call-lint,
+#   task tooling      every scripts/ selftest (spawn, mcp_smoke, pyshim, run-python-task, task-registry-audit, register-tasks, lint_registrars, native-call-lint,
 #                     checkout-sync, run-hidden, docker-desktop-start) -- 5.1 on Windows, pwsh/python on ubuntu
 #   consumer-words    no deny-listed consumer word, email or address in the tree (ci-kit)
 #   history           the same rule over every blob, path, message and identity on HEAD's ancestry
@@ -147,6 +147,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/register-tasks.ps1 -SelfTest
+      - name: Every registrar and values row describes what it registers; _registrar.ps1 holds R3-R6 (lint_registrars.py --selftest)
+        shell: bash
+        run: '"$(command -v python3 || command -v python)" scripts/lint_registrars.py --selftest'
       - name: Native-call lint fires both ways, then scans this repo (native-call-lint.ps1, 5.1)
         if: runner.os == 'Windows'
         shell: powershell
