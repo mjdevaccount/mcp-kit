@@ -1,0 +1,14 @@
+# gitleaks config for mcp-kit: the built-in ruleset plus ONE exact-value allowlist.
+# useDefault is load-bearing: without it this file REPLACES the default rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "README prose false positives (exact matched values only, never a path or a rule)"
+regexTarget = "secret"
+regexes = [
+  # mcp-kit#7, commit e6b1a0a, README.md:10: generic-api-key read the prose "Cloudflare Access:
+  # health/diagnose/logs ..." as key=Access, secret="health/diagnose/logs". History mode scans
+  # HEAD's whole ancestry, so a reword alone cannot clear a commit already in it.
+  '''^health/diagnose/logs$''',
+]

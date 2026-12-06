@@ -191,6 +191,7 @@ jobs:
     uses: mjdevaccount/ci-kit/.github/workflows/gitleaks.yml@v1
     with:
       mode: history
+      config: .gitleaks.toml   # built-in rules + one exact-value allowlist (useDefault = true)
 
   ci:
     name: ci

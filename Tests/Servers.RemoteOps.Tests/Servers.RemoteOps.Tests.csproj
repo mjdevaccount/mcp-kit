@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- xunit.v3: a test project is a stand-alone executable (xunit.net "Migrating from v2 to v3").
+         xunit.v3.mtp-off, NOT xunit.v3: 4.x defaults to Microsoft Testing Platform v2, which
+         REFUSES the VSTest target on the .NET 10 SDK. mcp-kit CI parses the VSTest summary line (its
+         Windows "none may skip" Gateway.Front gate) and its gateway_front_mutants.py drives
+         VSTest filters; these projects stay on VSTest via xunit.runner.visualstudio to match. -->
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Mcp.Servers.RemoteOps.Tests</RootNamespace>
+    <AssemblyName>Mcp.Servers.RemoteOps.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <LangVersion>12.0</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit.v3.mtp-off" Version="4.0.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Servers\Servers.RemoteOps\Servers.RemoteOps.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

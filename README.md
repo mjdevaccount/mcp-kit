@@ -7,6 +7,7 @@ on a Windows workstation, in C# (.NET 10) and PowerShell.
 |---|---|
 | `Gateway.Front/` (`Mcp.Gateway.Front`) | A **self-refreshing front** for a stdio MCP gateway. A client launches the front; the front serves the session through a child process running the build a pointer file (`current.txt`) names, and swaps to a newly registered build without the client restarting: the initialize handshake is replayed to the new child, in-flight calls drain on the old one, a new build that dies within a probation window sends the session back to the old child. Children run in a Windows job object, so they never outlive the front. |
 | `Servers/Servers.Gemini` | MCP tools over Google Vertex AI (Gemini): query, grounded web search, read a URL, extract, vision. |
+| `Servers/Servers.RemoteOps` | A generic remote-ops MCP server over an `ops-api`-shaped HTTP control plane behind Cloudflare Access. Reads (health, diagnose, logs), async deploy/rollback, service/mode/exec, a mutate gate armed only out-of-band, and a market-hours fence that asks the host first. Prefix, endpoint, env-var names, gate, fence tiers/window and all tool text are consumer config (`RemoteOpsOptions`); see its README. |
 | `Servers/Servers.Hello` | A one-tool sample server. |
 | `Core/` | Shared project home. |
 | `scripts/gateway-pointer-write.ps1` | Atomically points `current.txt` at a new build, retrying a pointer another process holds open, never leaving a `.tmp`. |
