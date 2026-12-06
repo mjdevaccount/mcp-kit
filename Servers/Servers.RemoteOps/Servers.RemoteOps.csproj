@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Mcp.Servers.RemoteOps</RootNamespace>
+    <AssemblyName>Mcp.Servers.RemoteOps</AssemblyName>
+    <!-- Pin C#12 (kept through the net10.0 retarget, whose default is C#14): this project's
+         language level does not move as a side effect of an SDK or TFM change. -->
+    <LangVersion>12.0</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.0" />
+    <!-- Parses the KEY=value token file (OpsCredentialSource). -->
+    <PackageReference Include="Microsoft.Extensions.Configuration.Ini" Version="11.0.0" />
+  </ItemGroup>
+
+</Project>
