@@ -21,7 +21,12 @@
 # THE INTERPRETER. -Project is the directory holding the consumer's pyproject and .venv (default:
 # the script's own directory). A missing venv is exit 2 naming what went unchecked
 # (_pyshim.ps1 Resolve-LockedPython), never the shared system Python.
-[CmdletBinding()]
+#
+# THE SCRIPT'S ARGUMENTS are everything this file's own parameters do not bind, in order. Nothing
+# binds by POSITION (a bare '7' must never become -Project), but PowerShell still binds a
+# single-dash word to a parameter it abbreviates (-S is -Script), so a script argument is a
+# --long option or a plain value; _registrar.ps1 refuses a single-dash -PythonArgs entry.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)][string]$Script,
     [Parameter(Mandatory)][string]$Unchecked,
@@ -43,10 +48,10 @@ if ($PinFile) {
     $want = ''
     try { $want = (@((Get-Content -LiteralPath $PinFile -Raw -ErrorAction Stop).Trim() -split '\s+'))[-1] } catch { }
     if ($want -notmatch '^[0-9a-f]{40}$') { Stop-Unchecked "pin file $PinFile has no commit sha as its last token" }
-    $head = ''
-    try { $head = [string](& git -C $kitRoot rev-parse HEAD 2>$null) } catch { }
-    $head = $head.Trim()
-    if ($head -notmatch '^[0-9a-f]{40}$') { Stop-Unchecked "cannot read the kit checkout's HEAD at $kitRoot" }
+    # read from the files (_githead.ps1), never by spawning git: this runs on every task start
+    . (Join-Path $PSScriptRoot '_githead.ps1')
+    $head = Get-GitHead $kitRoot
+    if (-not $head) { Stop-Unchecked "cannot read the kit checkout's HEAD at $kitRoot" }
     if ($head -ne $want) { Stop-Unchecked "kit at $kitRoot is at $head, not the pin $want ($PinFile)" }
 }
 

@@ -6,8 +6,8 @@
 #   dotnet (windows)  the same, and NONE may skip: job objects, PE checks and the User-scope env
 #                     really run here; plus the three gateway scripts' -SelfTest under Windows
 #                     PowerShell 5.1, the host they run on; scoped_search.py --selftest (job objects)
-#   task tooling      every scripts/ selftest (spawn, mcp_smoke, pyshim, native-call-lint, checkout-sync,
-#                     run-hidden, docker-desktop-start) -- 5.1 on Windows, pwsh/python on ubuntu
+#   task tooling      every scripts/ selftest (spawn, mcp_smoke, pyshim, run-python-task, native-call-lint,
+#                     checkout-sync, run-hidden, docker-desktop-start) -- 5.1 on Windows, pwsh/python on ubuntu
 #   consumer-words    no deny-listed consumer word, email or address in the tree (ci-kit)
 #   history           the same rule over every blob, path, message and identity on HEAD's ancestry
 #   gitleaks          secrets, tree and full history (ci-kit)
@@ -135,6 +135,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/pyshim-selftest.ps1
+      - name: One Python-task payload, refused off its pin, argv and exit passed through (run-python-task-selftest.ps1, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/run-python-task-selftest.ps1
       - name: Native-call lint fires both ways, then scans this repo (native-call-lint.ps1, 5.1)
         if: runner.os == 'Windows'
         shell: powershell

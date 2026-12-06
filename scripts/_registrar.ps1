@@ -256,6 +256,9 @@ function Invoke-TaskRegistrar {
         if ($Payload) { Write-Error 'pass -Payload or -PythonScript, not both'; exit 2 }
         if (-not $PythonUnchecked) { Write-Error '-PythonScript needs -PythonUnchecked (what goes unchecked when it cannot run)'; exit 2 }
         if ($taskName -notmatch '^[A-Za-z0-9._-]+$') { Write-Error "task name '$taskName' cannot name a run (letters, digits, . _ -)"; exit 2 }
+        # run-python-task.ps1 would bind a single-dash word to its own parameter (-S is -Script)
+        $bad = @($PythonArgs | Where-Object { "$_" -match '^-[^-]' })
+        if ($bad.Count) { Write-Error "-PythonArgs '$($bad -join ' ')': a script argument is a --long option or a value (run-python-task.ps1 header)"; exit 2 }
         if (-not $KitPinFile) { $KitPinFile = [string](Get-Variable -Name McpKitPinFile -ValueOnly -ErrorAction SilentlyContinue) }
         $Payload = Join-Path $PSScriptRoot 'run-python-task.ps1'
         $PayloadArgs = @('-Script', $PythonScript, '-Unchecked', $PythonUnchecked) +
@@ -280,8 +283,12 @@ function Invoke-TaskRegistrar {
         }
     }
 
-    # An argument with a space or a quote is quoted, so the scheduler hands it over as ONE argument.
-    $quotedArgs = @($PayloadArgs | ForEach-Object { if ("$_" -match '[\s"]') { '"' + ("$_" -replace '"', '\"') + '"' } else { "$_" } })
+    # An argument with a space is quoted, so wscript hands it to run-hidden.vbs as ONE argument.
+    # wscript has NO escape for a double quote inside one, and reads any argument starting with
+    # '/' as a NAMED argument the payload never sees -- both are refused, never mangled.
+    $unpassable = @($PayloadArgs | Where-Object { "$_" -match '"' -or "$_" -match '^/' })
+    if ($unpassable.Count) { Write-Error "payload argument(s) wscript cannot pass through: $($unpassable -join ' ') (a double quote, or a leading /)"; exit 2 }
+    $quotedArgs = @($PayloadArgs | ForEach-Object { if ("$_" -match '\s') { '"' + "$_" + '"' } else { "$_" } })
     $expectedArgs = "//B //Nologo `"$runner`"" + $(if ($runArg) { " $runArg" } else { '' }) + " `"$Payload`""
     if ($quotedArgs.Count) { $expectedArgs += ' ' + ($quotedArgs -join ' ') }
 
