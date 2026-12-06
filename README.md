@@ -30,6 +30,15 @@ on a Windows workstation, in C# (.NET 10) and PowerShell.
 | `scripts/mcp_smoke.py` | Starts a stdio MCP server, handshakes it, checks expected tool names/count and the annotation floor: `--dll <Server.dll>`; `probe()` importable. |
 | `scripts/docker-desktop-start.ps1` | Starts Docker Desktop through a one-shot scheduled task, outside an app container that breaks its sockets. |
 
+### Shared libraries (v0.3.0)
+
+| piece | what it is |
+|---|---|
+| `scripts/gh_net.py` | `gh` over a network that blinks: `read()` retries a READ while it blinks (network / gateway / an unstarted `gh.exe`), bounded; `whoami()` probes auth through a ~1 min blink; `why()` names network vs auth vs rate limit. Needs `tenacity` (the caller's lock; this kit's own CI lock is `scripts/uv.lock`). |
+| `scripts/_locked_venv.py` | `require("pkg", venv=<project>/.venv)`: a bare `python <script>` whose dependency only the caller's locked venv carries re-runs the same argv under that venv; missing venv = exit 2 naming `uv sync --locked`. |
+| `scripts/cli_auth.py` | Is the terminal `claude` CLI still signed in? Key presence + refresh-token expiry from the credentials file, never a token value; `lines()` for a brief. |
+| `scripts/_hookform.ps1` | `ConvertTo-ExecHook` / `Format-Hook`: a settings.json hook written in exec form (command + args, no shell) from one command string, and read back for drift. |
+
 A consumer loads these from its pinned kit checkout and passes every specific (task names, list
 files, status paths) as parameters. Exit codes everywhere: 0 clean, 1 findings, 2 could not look.
 

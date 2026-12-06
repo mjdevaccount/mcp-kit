@@ -78,6 +78,24 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/gateway-pointer-write.ps1 -SelfTest
+      # ---- the shared libraries (v0.3.0): python ones run under the kit's own lock (scripts/uv.lock)
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.13"   # exact = no manifest fetch
+      - name: gh over a network that blinks is retried, bounded, and named network vs auth (gh_net.py --selftest)
+        shell: bash
+        run: uv run --locked --project scripts python scripts/gh_net.py --selftest
+      - name: A missing locked dependency re-runs under the caller's venv, never a loop (_locked_venv.py --selftest)
+        shell: bash
+        run: uv run --locked --project scripts python scripts/_locked_venv.py --selftest
+      - name: A logged-out or expiring claude CLI is named, from the file only (cli_auth.py --selftest)
+        shell: bash
+        run: uv run --locked --project scripts python scripts/cli_auth.py --selftest
+      - name: Hook entries split to exec form and run (hookform-selftest.ps1, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/hookform-selftest.ps1
       # ---- the task tooling (v0.2.0): every script a scheduled task or a consumer's registrar runs
       - name: Spawn wrapper never opens a console window (spawn.py --selftest; console-less incident on Windows)
         shell: bash

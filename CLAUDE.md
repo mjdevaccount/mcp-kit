@@ -2,7 +2,8 @@
 
 A PUBLIC, generic catalog: the self-refreshing MCP gateway front, generic MCP servers and their
 Windows install scripts, and the Windows scheduled-task tooling (`scripts/`: registrar body, hidden
-runner, checkout sync, locked-python shim, native-call lint, spawn wrapper, MCP smoke probe).
+runner, checkout sync, locked-python shim, native-call lint, spawn wrapper, MCP smoke probe) and the
+shared libraries scripts import (`gh_net`, `_locked_venv`, `cli_auth`, `_hookform`).
 Consumers pin a tag (`vX.Y.Z`) and reference projects by path / load scripts from the pinned checkout.
 
 ## Rules
