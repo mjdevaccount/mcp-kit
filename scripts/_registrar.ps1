@@ -211,11 +211,24 @@ function Invoke-TaskRegistrar {
     #
     # -Preflight runs before registration only (never for -Check/-Remove); -TestRun then runs the
     # payload once with its arguments and refuses to schedule it if it exits above 1.
+    #
+    # A PYTHON DETECTOR needs no payload file of its own: -PythonScript (with -PythonUnchecked, the
+    # words for what goes unchecked when it cannot run, and -PythonArgs) makes the payload this
+    # kit's run-python-task.ps1 and the task's arguments carry the script. The run is NAMED after
+    # the task (run-hidden.vbs /run:<task>), because a shared payload's records would otherwise
+    # overwrite each other. -KitPinFile (default: the caller's $McpKitPinFile, when it set one) is
+    # handed to run-python-task.ps1, which refuses to run (exit 2) from a kit checkout that is not
+    # the consumer's pin -- the drift no other check sees at run time.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$TaskName,
-        [Parameter(Mandatory)][string]$Payload,
+        [string]$Payload,
         [string[]]$PayloadArgs = @(),
+        [string]$PythonScript,
+        [string[]]$PythonArgs = @(),
+        [string]$PythonUnchecked,
+        [string]$PythonProject,
+        [string]$KitPinFile,
         [string[]]$Requires = @(),
         [Parameter(Mandatory)][string]$At,
         [Parameter(Mandatory, ParameterSetName = 'Daily')]
@@ -238,6 +251,22 @@ function Invoke-TaskRegistrar {
         [switch]$Remove
     )
     $taskName = $TaskName
+    $runArg = ''
+    if ($PythonScript) {
+        if ($Payload) { Write-Error 'pass -Payload or -PythonScript, not both'; exit 2 }
+        if (-not $PythonUnchecked) { Write-Error '-PythonScript needs -PythonUnchecked (what goes unchecked when it cannot run)'; exit 2 }
+        if ($taskName -notmatch '^[A-Za-z0-9._-]+$') { Write-Error "task name '$taskName' cannot name a run (letters, digits, . _ -)"; exit 2 }
+        if (-not $KitPinFile) { $KitPinFile = [string](Get-Variable -Name McpKitPinFile -ValueOnly -ErrorAction SilentlyContinue) }
+        $Payload = Join-Path $PSScriptRoot 'run-python-task.ps1'
+        $PayloadArgs = @('-Script', $PythonScript, '-Unchecked', $PythonUnchecked) +
+            @(if ($PythonProject) { '-Project', $PythonProject }) +
+            @(if ($KitPinFile) { '-PinFile', $KitPinFile }) + @($PythonArgs)
+        $Requires = @($Requires) + @($PythonScript) + @(if ($KitPinFile) { $KitPinFile })
+        $runArg = "/run:$taskName"
+    } elseif (-not $Payload) {
+        Write-Error 'pass -Payload (a script to run) or -PythonScript (a python detector)'
+        exit 2
+    }
     # $PSScriptRoot inside a dot-sourced file's function is THAT file's directory (the kit
     # checkout), never the consumer registrar's: the runner is this file's sibling.
     $runner   = Join-Path $PSScriptRoot 'run-hidden.vbs'
@@ -251,8 +280,10 @@ function Invoke-TaskRegistrar {
         }
     }
 
-    $expectedArgs = "//B //Nologo `"$runner`" `"$Payload`""
-    if ($PayloadArgs.Count) { $expectedArgs += ' ' + ($PayloadArgs -join ' ') }
+    # An argument with a space or a quote is quoted, so the scheduler hands it over as ONE argument.
+    $quotedArgs = @($PayloadArgs | ForEach-Object { if ("$_" -match '[\s"]') { '"' + ("$_" -replace '"', '\"') + '"' } else { "$_" } })
+    $expectedArgs = "//B //Nologo `"$runner`"" + $(if ($runArg) { " $runArg" } else { '' }) + " `"$Payload`""
+    if ($quotedArgs.Count) { $expectedArgs += ' ' + ($quotedArgs -join ' ') }
 
     if ($Remove) {
         try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false; Write-Output "removed $taskName" }

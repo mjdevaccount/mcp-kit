@@ -17,6 +17,7 @@
 ' Usage (as a scheduled task action):
 '   Execute:   wscript.exe
 '   Arguments: //B //Nologo "C:\path\run-hidden.vbs" "C:\path\script.ps1"
+'   or, naming the run (a shared payload): //B //Nologo "...\run-hidden.vbs" /run:my-task "...\run-python-task.ps1" -Script ...
 ' Extra arguments after the script path are passed through to the script.
 '
 ' THE TASK'S TIME LIMIT REACHES THE PAYLOAD (2026-12-03). Task Scheduler's ExecutionTimeLimit
@@ -54,8 +55,23 @@ Dim sh, fso
 Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 
-If WScript.Arguments.Count < 1 Then
+' THE RUN NAME. Records and arming files are named after the payload's base name, unless the
+' task names its run: `/run:<name>` (letters, digits, . _ -) before the payload. A shared runner
+' (run-python-task.ps1) is the payload of many tasks, so without a name their records would
+' overwrite each other and the audit would judge one task by another's run. Named arguments are
+' not payload arguments: the payload and its arguments are the UNNAMED ones.
+Dim args, runName
+Set args = WScript.Arguments.Unnamed
+If args.Count < 1 Then
   WScript.Quit 2
+End If
+runName = ""
+If WScript.Arguments.Named.Exists("run") Then runName = CStr(WScript.Arguments.Named("run"))
+If runName <> "" Then
+  Dim rx
+  Set rx = New RegExp
+  rx.Pattern = "^[A-Za-z0-9._-]+$"
+  If Not rx.Test(runName) Then WScript.Quit 2
 End If
 
 Main
@@ -65,16 +81,16 @@ WScript.Quit 0   ' not reached: Main quits with the payload's code
 
 Sub Main()
   Dim cmd, i, nonce, t0, rc, launched, watch, armed
-  cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File """ & WScript.Arguments(0) & """"
-  For i = 1 To WScript.Arguments.Count - 1
-    cmd = cmd & " """ & WScript.Arguments(i) & """"
+  cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File """ & args(0) & """"
+  For i = 1 To args.Count - 1
+    cmd = cmd & " """ & args(i) & """"
   Next
 
   ' The nonce names THIS run: the watchdog's arming file and the final record carry it, so the
   ' watchdog never mistakes another run's ending for this one's.
   Randomize
   nonce = CStr(CLng(Rnd * 2000000000)) & "-" & CStr(CLng(Timer * 1000))
-  armed = RunsDir() & "\" & fso.GetBaseName(WScript.Arguments(0)) & "." & nonce & ".watch"
+  armed = RunsDir() & "\" & RunKey() & "." & nonce & ".watch"
 
   ' Run, NOT Exec, AND THAT IS THE WHOLE DIFFERENCE. Measured 2026-12-03 with a throwaway task
   ' and a 1-minute limit: the limit kill took this launcher AND a watchdog started with
@@ -83,13 +99,13 @@ Sub Main()
   ' job). The watchdog must outlive the job exactly as the payload does, so it is started the
   ' same way the payload is.
   t0 = Now
-  WriteRun WScript.Arguments(0), nonce, t0, Empty, "running", False
+  WriteRun args(0), nonce, t0, Empty, "running", False
   watch = fso.GetParentFolderName(WScript.ScriptFullName) & "\run-hidden-watch.ps1"
   launched = False
   If fso.FileExists(watch) Then
     On Error Resume Next
     sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -File """ & watch & """ -Nonce """ & nonce & _
-           """ -Payload """ & WScript.Arguments(0) & """", 0, False
+           """ -Payload """ & args(0) & """ -Run """ & RunKey() & """", 0, False
     launched = (Err.Number = 0)
     Err.Clear
     On Error GoTo 0
@@ -108,7 +124,7 @@ Sub Main()
   ' THE FINAL RECORD IS THE STAND-DOWN SIGNAL, so a write that fails once (a lock, AV) must not
   ' read as a kill: without it the watchdog takes down what the payload deliberately left running.
   For i = 1 To 5
-    If WriteRun(WScript.Arguments(0), nonce, t0, Now, CStr(rc), fso.FileExists(armed)) Then Exit For
+    If WriteRun(args(0), nonce, t0, Now, CStr(rc), fso.FileExists(armed)) Then Exit For
     WScript.Sleep 200
   Next
   WScript.Quit rc
@@ -116,6 +132,14 @@ End Sub
 
 ' ---------------------------------------------------------------------------------------------
 ' Records. Never fatal: a record that cannot be written must not change what the task reports.
+
+Function RunKey()
+  If runName <> "" Then
+    RunKey = runName
+  Else
+    RunKey = fso.GetBaseName(args(0))
+  End If
+End Function
 
 Function RunsDir()
   Dim d
@@ -165,10 +189,10 @@ Function WriteRun(payload, nonce, t0, t1, outcome, watched)
     elapsed = CStr(DateDiff("s", t0, t1))
     ended = J(Utc(t1))
   End If
-  body = "{""payload"": " & J(payload) & ", ""nonce"": " & J(nonce) & ", ""started_at"": " & J(Utc(t0)) & _
+  body = "{""payload"": " & J(payload) & ", ""run"": " & J(RunKey()) & ", ""nonce"": " & J(nonce) & ", ""started_at"": " & J(Utc(t0)) & _
          ", ""ended_at"": " & ended & ", ""elapsed_s"": " & elapsed & _
          ", ""outcome"": " & J(outcome) & ", ""watched"": " & LCase(CStr(watched)) & "}"
-  Set f = fso.CreateTextFile(RunsDir() & "\" & fso.GetBaseName(payload) & ".json", True, False)
+  Set f = fso.CreateTextFile(RunsDir() & "\" & RunKey() & ".json", True, False)
   f.WriteLine body
   f.Close
   WriteRun = (Err.Number = 0)
