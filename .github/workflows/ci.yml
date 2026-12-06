@@ -92,6 +92,12 @@ jobs:
       - name: A logged-out or expiring claude CLI is named, from the file only (cli_auth.py --selftest)
         shell: bash
         run: uv run --locked --project scripts python scripts/cli_auth.py --selftest
+      - name: A replaced thread note is archived, a cross-writer write is named (handoff_history.py --selftest)
+        shell: bash
+        run: '"$(command -v python3 || command -v python)" scripts/handoff_history.py --selftest'
+      - name: A session's own MCP servers and hooks are plumbing, its Bash calls are work (session_plumbing.py --selftest)
+        shell: bash
+        run: '"$(command -v python3 || command -v python)" scripts/session_plumbing.py --selftest'
       - name: A crash, a failed import included, exits 2 with one line, never 1 (crash_exit.py --selftest)
         shell: bash
         run: '"$(command -v python3 || command -v python)" scripts/crash_exit.py --selftest'
