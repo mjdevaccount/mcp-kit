@@ -92,6 +92,17 @@ jobs:
       - name: A logged-out or expiring claude CLI is named, from the file only (cli_auth.py --selftest)
         shell: bash
         run: uv run --locked --project scripts python scripts/cli_auth.py --selftest
+      - name: A crash, a failed import included, exits 2 with one line, never 1 (crash_exit.py --selftest)
+        shell: bash
+        run: '"$(command -v python3 || command -v python)" scripts/crash_exit.py --selftest'
+      - name: GitHub REST read is gh first, anonymous fallback, every miss said (gh-read-selftest.ps1, pwsh)
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: ./scripts/gh-read-selftest.ps1
+      - name: GitHub REST read (gh-read-selftest.ps1, Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/gh-read-selftest.ps1
       - name: Hook entries split to exec form and run (hookform-selftest.ps1, 5.1)
         if: runner.os == 'Windows'
         shell: powershell
