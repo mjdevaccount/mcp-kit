@@ -1,7 +1,9 @@
 # CLAUDE.md -- agent manual for mcp-kit
 
 A PUBLIC, generic catalog: the self-refreshing MCP gateway front, generic MCP servers and their
-Windows install scripts. Consumers pin a tag (`vX.Y.Z`) and reference the projects by path.
+Windows install scripts, and the Windows scheduled-task tooling (`scripts/`: registrar body, hidden
+runner, checkout sync, locked-python shim, native-call lint, spawn wrapper, MCP smoke probe).
+Consumers pin a tag (`vX.Y.Z`) and reference projects by path / load scripts from the pinned checkout.
 
 ## Rules
 - **No consumer knowledge.** No application, host, account, repository or market name of any
@@ -15,4 +17,7 @@ Windows install scripts. Consumers pin a tag (`vX.Y.Z`) and reference the projec
   `dotnet restore McpKit.sln /p:RestoreForceEvaluate=true` and commit the lock files.
 - A change to `Gateway.Front/` re-runs `python scripts/gateway_front_mutants.py` (each known fix
   re-broken; its tests must fail). Its `--selftest` runs in CI.
+- A script's consumer specifics are PARAMETERS (list files, status paths, task names); a path a
+  dot-sourced function needs from its CALLER comes from `$MyInvocation.PSScriptRoot`, never this
+  file's `$PSScriptRoot` (that is the kit). Every script keeps a selftest wired into CI.
 - Commits use the account's noreply identity.
