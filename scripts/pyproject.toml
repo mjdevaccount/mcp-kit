@@ -4,11 +4,15 @@
 #   uv run --locked --project scripts python scripts/gh_net.py --selftest
 [project]
 name = "mcp-kit-scripts"
-version = "0.3.0"
+version = "0.4.0"
 requires-python = ">=3.12"
 dependencies = [
     "tenacity==9.2.1",  # gh_net.py: the retried read
+    "mcp-catalog",      # transcript_tokens.py: the transcript walk (mcp_catalog.transcript_cache.due_files)
 ]
 
 [tool.uv]
 package = false
+
+[tool.uv.sources]
+mcp-catalog = { git = "https://github.com/mjdevaccount/groundwork", tag = "mcp-catalog-v0.4.0", subdirectory = "packages/mcp-catalog" }
