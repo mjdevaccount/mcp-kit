@@ -51,7 +51,9 @@ $dir = Join-Path ([IO.Path]::GetTempPath()) "hookform selftest $PID"
 New-Item -ItemType Directory -Force $dir | Out-Null
 try {
     $script = Join-Path $dir 'hook.py'
-    [IO.File]::WriteAllText($script, "import sys`nd = sys.stdin.read()`nprint('ARGV=' + '|'.join(sys.argv[1:]) + ' STDIN=' + d.strip())`nsys.exit(2)`n")
+    # utf-8-sig: a hosted runner's 5.1 still prefixed the pipe with a BOM under the $OutputEncoding
+    # below (mcp-kit#4's first run); the case is that stdin ARRIVES, not how this harness encodes it
+    [IO.File]::WriteAllText($script, "import sys`nd = sys.stdin.buffer.read().decode('utf-8-sig')`nprint('ARGV=' + '|'.join(sys.argv[1:]) + ' STDIN=' + d.strip())`nsys.exit(2)`n")
     $e = ConvertTo-ExecHook "python `"$script`" --brief"
     # PS 5.1 pipes native stdin with a BOM by default; Claude Code sends the hook JSON without one.
     $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
