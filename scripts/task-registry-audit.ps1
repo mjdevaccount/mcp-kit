@@ -8,7 +8,8 @@
 # exactly that state, including two whose SCRIPTS were tracked in a repository while their
 # REGISTRATION is not.
 #
-# THE CONVENTION THIS ENFORCES. A checkout's `register-*.ps1` scripts register a task reproducibly and
+# THE CONVENTION THIS ENFORCES. A checkout's `register-*.ps1` scripts (or a `tasks.json` values file
+# for register-tasks.ps1) register a task reproducibly and
 # expose `-Check` to report drift. A task covered by one of those is a non-finding. A task
 # covered by none is this script's whole subject.
 #
@@ -489,6 +490,21 @@ function Get-CredExposure {
 # A primary checkout is a direct child of $Root whose .git is a DIRECTORY; a worktree's .git is a
 # file, and its registrars are its repo's anyway. A repo git cannot list is RETURNED in .Failed,
 # never dropped: its tasks would read as "no registrar", so the caller must say why.
+# WHO OWNS A TASK: a registrar that assigns it to $taskName or hands it to Register/Set-ScheduledTask,
+# or a VALUES FILE (tasks.json, register-tasks.ps1) whose row names it as "task_name". A mention
+# anywhere else -- a comment, a description, another key -- owns nothing (see the loop's note).
+function Get-TaskOwner {
+    param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][hashtable]$Registrars)
+    $esc = [regex]::Escape($Name)
+    ($Registrars.GetEnumerator() | Sort-Object Key | Where-Object {
+        if ($_.Key -like '*tasks.json') { $_.Value -match ('"task_name"\s*:\s*"' + $esc + '"') }
+        else {
+            $_.Value -match "\`$taskName\s*=\s*['`"]$esc['`"]" -or
+            $_.Value -match "(Register|Set)-ScheduledTask[^`n]*$esc"
+        }
+    } | Select-Object -First 1).Key
+}
+
 function Get-RegistrarFiles {
     param([Parameter(Mandatory = $true)][string]$Root)
     $files = @(); $failed = @()
@@ -496,7 +512,7 @@ function Get-RegistrarFiles {
         if (-not (Test-Path -LiteralPath (Join-Path $d.FullName '.git') -PathType Container)) { continue }
         $dir = $d.FullName
         # core.quotepath=off: a non-ASCII path comes back as itself, not C-quoted and unreadable.
-        $ls = Invoke-Native { git -C $dir -c core.quotepath=off ls-files -- ':(glob)**/register-*.ps1' ':(glob)**/*install*.ps1' }
+        $ls = Invoke-Native { git -C $dir -c core.quotepath=off ls-files -- ':(glob)**/register-*.ps1' ':(glob)**/*install*.ps1' ':(glob)**/tasks.json' }
         if ($ls.Rc -ne 0) { $failed += $d.Name; continue }
         foreach ($rel in @($ls.Out)) { if ($rel) { $files += (Join-Path $dir ($rel -replace '/', '\')) } }
     }
@@ -703,6 +719,16 @@ if ($SelfTest) {
           'runs C:\Users\op\tools\x.ps1, which is in no checkout - nothing merged reaches it'
     # no drive-rooted script path at all is not a claim about anywhere
     Check 'payload+none' (Get-PayloadIssues -Root $R -Exists $no -Paths (Get-PayloadPaths 'powershell.exe' '-NoProfile -Command Get-Date')) ''
+    # -- WHO OWNS A TASK (Get-TaskOwner): a values row, a $taskName assignment, a Register call
+    $_own = @{
+        'C:\r\scripts\tasks.json' = '{"tasks": [{"task_name": "a-daily", "description": "not b-daily"}]}'
+        'C:\r\scripts\register-c-task.ps1' = "`$taskName = 'c-daily'`n# d-daily is quoted here, not registered"
+    }
+    Check 'owner+values-row' (Get-TaskOwner -Name 'a-daily' -Registrars $_own) 'C:\r\scripts\tasks.json'
+    Check 'owner+values-mention-is-not-a-row' (Get-TaskOwner -Name 'b-daily' -Registrars $_own) ''
+    Check 'owner+registrar' (Get-TaskOwner -Name 'c-daily' -Registrars $_own) 'C:\r\scripts\register-c-task.ps1'
+    Check 'owner+comment-is-not-a-registration' (Get-TaskOwner -Name 'd-daily' -Registrars $_own) ''
+    Check 'owner+regex-chars-are-literal' (Get-TaskOwner -Name 'a.daily' -Registrars $_own) ''
     # the run record's name: /run:<name> when the action has one (a shared payload), else the payload's
     Check 'runkey+named' (Get-RunKey '//B //Nologo "C:\k\scripts\run-hidden.vbs" /run:stack-scan-daily "C:\k\scripts\run-python-task.ps1" -Script C:\m\x.py' 'C:\k\scripts\run-python-task.ps1') 'stack-scan-daily'
     Check 'runkey+unnamed' (Get-RunKey '//B //Nologo "C:\k\scripts\run-hidden.vbs" "C:\m\scripts\doc-rot-sweep.ps1"' 'C:\m\scripts\doc-rot-sweep.ps1') 'doc-rot-sweep'
@@ -833,9 +859,13 @@ if ($SelfTest) {
         Set-Content -LiteralPath (Join-Path $repoA 'scripts\sub\register-x-task.ps1') -Value 'x'
         Set-Content -LiteralPath (Join-Path $repoA 'install-y.ps1') -Value 'y'
         Set-Content -LiteralPath (Join-Path $repoA 'scripts\other.ps1') -Value 'o'
+        # values files (register-tasks.ps1): at the root and nested, both found when tracked
+        Set-Content -LiteralPath (Join-Path $repoA 'tasks.json') -Value '{}'
+        Set-Content -LiteralPath (Join-Path $repoA 'scripts\tasks.json') -Value '{}'
         $null = Invoke-Native { git -C $repoA init -q }
         $null = Invoke-Native { git -C $repoA add -- . }
         Set-Content -LiteralPath (Join-Path $repoA 'scripts\register-untracked-task.ps1') -Value 'u'
+        Set-Content -LiteralPath (Join-Path $repoA 'scripts\sub\tasks.json') -Value '{}'   # untracked: not found
         $wt = Join-Path $rt 'repo-a-wt'
         $null = New-Item -ItemType Directory -Force -Path $wt
         Set-Content -LiteralPath (Join-Path $wt '.git') -Value 'gitdir: elsewhere'
@@ -845,7 +875,7 @@ if ($SelfTest) {
         $r = Get-RegistrarFiles -Root $rt
         Check 'registrars: tracked at any depth, untracked/worktree/non-registrar left out' `
               ((@($r.Files | ForEach-Object { $_.Substring($rt.Length + 1) }) | Sort-Object) -join ',') `
-              'repo-a\install-y.ps1,repo-a\scripts\sub\register-x-task.ps1'
+              'repo-a\install-y.ps1,repo-a\scripts\sub\register-x-task.ps1,repo-a\scripts\tasks.json,repo-a\tasks.json'
         Check 'registrars: a repo git cannot list is named in .Failed' ($r.Failed -join ',') 'repo-broken'
         # ...and the caller REFUSES to judge on it, in each blind shape; a good scan passes.
         foreach ($case in @(
@@ -985,11 +1015,7 @@ function Get-Findings {
         #
         # So ownership requires the name to appear in a registering CONTEXT: assigned to
         # $taskName (this repo's convention) or handed to a Register/Set-ScheduledTask call.
-        $esc = [regex]::Escape($name)
-        $owner = ($registrars.GetEnumerator() | Where-Object {
-                    $_.Value -match "\`$taskName\s*=\s*['`"]$esc['`"]" -or
-                    $_.Value -match "(Register|Set)-ScheduledTask[^`n]*$esc"
-                  } | Select-Object -First 1).Key
+        $owner = Get-TaskOwner -Name $name -Registrars $registrars
         $info = $null
         try { $info = Get-ScheduledTaskInfo -TaskName $name -TaskPath $t.TaskPath -ErrorAction Stop } catch { }
 
