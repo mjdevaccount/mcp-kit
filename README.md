@@ -15,6 +15,24 @@ on a Windows workstation, in C# (.NET 10) and PowerShell.
 | `tools/scoped_search.py` | Searches MANY git checkouts at once: tracked files only (`git grep`, or a ref such as `origin/main`), bounded (jobs, per-checkout timeout, result cap that counts what it cut) and with no orphans (Windows kill-on-close job objects; Linux death signal). Checkouts come from a JSON config or `--root` + `--repos`; exit 0 hits / 1 none / 2 could not look. Stdlib only; `search()` is importable for an MCP wrapper. |
 | `scripts/gateway_front_mutants.py` | Re-breaks each known Gateway.Front fix by a named source mutation and requires the tests that claim it to fail. |
 
+### Scheduled-task tooling (Windows workstation)
+
+| piece | what it is |
+|---|---|
+| `scripts/_registrar.ps1` | `Invoke-TaskRegistrar`: the one body behind a consumer's `register-*-task.ps1`. Registers, `-Check`s or `-Remove`s a hidden task (daily + logon catch-up, repeating, or both), refuses any baked path inside a git worktree, compares triggers/settings/clock on `-Check`, and can test-run the payload before scheduling it. |
+| `scripts/run-hidden.vbs` | The task action: `wscript.exe run-hidden.vbs <payload.ps1> [args]` runs PowerShell with no window, propagates the exit code, and writes a run record per payload (`%USERPROFILE%\.claude\task-runs\`). |
+| `scripts/run-hidden-watch.ps1` | Kills a payload tree that outlives its limit, with an append-only audit row. |
+| `scripts/checkout-sync.ps1` (+ `_checkout_sync.ps1`) | Fast-forwards the primary checkouts the tasks run (`-ListFile` rows: `{repo, branch?, venv?, pin?}`); a `pin` row detaches a checkout at the `<tag> <sha>` its consumer pins. Never a stash, reset or branch switch: anything else is a finding with its reason. Optional `-PluginCheck <checker.py>` for code a checkout does not cover. |
+| `scripts/_pyshim.ps1` | The locked-interpreter resolver for task shims: `Resolve-LockedPython` / `Invoke-LockedPython` run the calling script's `.venv` in ONE process, fail closed to the launcher when a probe disagrees; `Sync-LockedPython` for hand-run registrars. |
+| `scripts/_native.ps1` + `native-call-lint.ps1` | `Invoke-Native` / `Invoke-NativeBounded`: native calls with stderr captured safely under `$ErrorActionPreference='Stop'`, and a lint that holds every script to it (`-Root <consumer> -LoadLines <file>` scans a consumer). |
+| `scripts/_status.ps1` | `Write-PostureStatus`: BOM-free, atomically replaced JSON status files. |
+| `scripts/spawn.py` | The console-safe spawn wrapper (never a visible window from a console-less parent) and its ruff `TID251` shrink-only baseline check: `--check --root <consumer> [--against <ref>]`. |
+| `scripts/mcp_smoke.py` | Starts a stdio MCP server, handshakes it, checks expected tool names/count and the annotation floor: `--dll <Server.dll>`; `probe()` importable. |
+| `scripts/docker-desktop-start.ps1` | Starts Docker Desktop through a one-shot scheduled task, outside an app container that breaks its sockets. |
+
+A consumer loads these from its pinned kit checkout and passes every specific (task names, list
+files, status paths) as parameters. Exit codes everywhere: 0 clean, 1 findings, 2 could not look.
+
 Every script has a `-SelfTest` / `--selftest`.
 
 ## Configuration: the host owns every name

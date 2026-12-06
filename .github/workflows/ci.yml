@@ -6,6 +6,8 @@
 #   dotnet (windows)  the same, and NONE may skip: job objects, PE checks and the User-scope env
 #                     really run here; plus the three gateway scripts' -SelfTest under Windows
 #                     PowerShell 5.1, the host they run on; scoped_search.py --selftest (job objects)
+#   task tooling      every scripts/ selftest (spawn, mcp_smoke, pyshim, native-call-lint, checkout-sync,
+#                     run-hidden, docker-desktop-start) -- 5.1 on Windows, pwsh/python on ubuntu
 #   consumer-words    no deny-listed consumer word, email or address in the tree (ci-kit)
 #   history           the same rule over every blob, path, message and identity on HEAD's ancestry
 #   gitleaks          secrets, tree and full history (ci-kit)
@@ -76,6 +78,49 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/gateway-pointer-write.ps1 -SelfTest
+      # ---- the task tooling (v0.2.0): every script a scheduled task or a consumer's registrar runs
+      - name: Spawn wrapper never opens a console window (spawn.py --selftest; console-less incident on Windows)
+        shell: bash
+        run: '"$(command -v python3 || command -v python)" scripts/spawn.py --selftest'
+      - name: MCP stdio probe can fail (mcp_smoke.py --selftest)
+        shell: bash
+        run: '"$(command -v python3 || command -v python)" scripts/mcp_smoke.py --selftest'
+      - name: Venv guard gives a reason for every non-pass (sync-lockedpython-selftest.ps1, pwsh)
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: ./scripts/sync-lockedpython-selftest.ps1
+      - name: Venv guard (sync-lockedpython-selftest.ps1, Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/sync-lockedpython-selftest.ps1
+      - name: One-process locked python (pyshim-selftest.ps1, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/pyshim-selftest.ps1
+      - name: Native-call lint fires both ways, then scans this repo (native-call-lint.ps1, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./scripts/native-call-lint.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/native-call-lint.ps1
+          exit $LASTEXITCODE
+      - name: Checkout sync refuses every unsafe move, pins both ways (checkout-sync.ps1 -SelfTest, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/checkout-sync.ps1 -SelfTest
+      - name: Hidden runner records, bounds and kills (run-hidden-selftest.ps1 + run-hidden-watch.ps1 -SelfTest, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./scripts/run-hidden-watch.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/run-hidden-selftest.ps1
+          exit $LASTEXITCODE
+      - name: Docker Desktop starts outside the session container (docker-desktop-start.ps1 -SelfTest, 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/docker-desktop-start.ps1 -SelfTest
 
   consumer-words:
     permissions:
