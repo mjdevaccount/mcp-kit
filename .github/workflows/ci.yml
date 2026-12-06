@@ -101,6 +101,9 @@ jobs:
       - name: A stack registry is served whole or refused, its vocabulary is its own (stack_registry.py --selftest)
         shell: bash
         run: '"$(command -v python3 || command -v python)" scripts/stack_registry.py --selftest'
+      - name: One message is one count across continued transcripts; each token judgement both ways (transcript_tokens.py --selftest)
+        shell: bash
+        run: uv run --locked --project scripts python scripts/transcript_tokens.py --selftest
       - name: A crash, a failed import included, exits 2 with one line, never 1 (crash_exit.py --selftest)
         shell: bash
         run: '"$(command -v python3 || command -v python)" scripts/crash_exit.py --selftest'
