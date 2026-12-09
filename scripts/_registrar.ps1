@@ -177,9 +177,37 @@ function Get-TaskSettingsDrift {
 # chosen to land after the 15:00 data it reads.
 # -Check compared kind, count, delay and enabled -- never the clock -- so every one read current.
 # An offset-free StartBoundary is local time and follows DST, which is what -At always meant.
-function ConvertTo-TaskLocalBoundary([string]$At) {
+#
+# A REPEATING TASK'S ANCHOR IS ALREADY PAST (2026-12-09). Its schedule is ONE -Once trigger at -At
+# that repeats; nothing fires before that start. Anchored at TODAY's -At, a registration made
+# before -At on the clock silenced the task until then: an hourly task at 08:35, re-registered at
+# 00:08 local, ran its test run and then nothing for 8h27m on a workstation that was up and logged
+# on (the consumer's staleness alert on that task's output paged for it). -NotAfter anchors the
+# most recent -At at or before that instant (yesterday's when today's is still ahead), so the
+# interval is already running; the slot -- and Get-TaskClockDrift's HH:mm -- are unchanged.
+# Get-TaskRepeatStartDrift is the -Check side: a repeating start still in the future is drift.
+function ConvertTo-TaskLocalBoundary([string]$At, $NotAfter = $null) {
     # today at -At, local, no offset: the form Task Scheduler reads as wall-clock time
-    return ([datetime]::Parse($At)).ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture)
+    $t = [datetime]::Parse($At)
+    if ($null -ne $NotAfter -and $t -gt [datetime]$NotAfter) { $t = $t.AddDays(-1) }
+    return $t.ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Get-TaskRepeatStartDrift {
+    # $null when a repeating trigger's start is at or before $Now (its interval is running), else
+    # what differs. Pure (the audit's selftest pins it). An unreadable start is drift, never a pass.
+    param($Trigger, [datetime]$Now)
+    $sb = [string]$Trigger.StartBoundary
+    $start = [datetime]::MinValue
+    $styles = [Globalization.DateTimeStyles]::AssumeLocal
+    if (-not [datetime]::TryParse($sb, [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$start)) {
+        return "its start '$sb' is unreadable"
+    }
+    if ($sb -match '(Z|[+-]\d\d:\d\d)$') { $start = $start.ToLocalTime() }
+    if ($start -gt $Now) {
+        return "its repetition does not start until $sb -- nothing fires before then"
+    }
+    return $null
 }
 
 function Get-TaskClockDrift {
@@ -391,6 +419,17 @@ function Invoke-TaskRegistrar {
         }
         if ($Repetition) {
             Assert-TaskRepetition $existing $taskName $Repetition
+            # A REPEATING START STILL AHEAD IS A HOLE (Get-TaskRepeatStartDrift, above): the task
+            # reads Ready and fires nothing until then.
+            $_rep = @($existing.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' })
+            foreach ($_r in $_rep) {
+                $_late = Get-TaskRepeatStartDrift $_r (Get-Date)
+                if ($_late) {
+                    Write-Output "CHECK: $taskName is registered but its START has DRIFTED -- $_late"
+                    Write-Output "  re-run this registrar: it anchors the interval at the last -At already past"
+                    exit 1
+                }
+            }
             # A REPEATING TASK REGISTERED WITH A LOGON RUN: that trigger is half its schedule, so
             # -Check reads it the way it reads a daily task's catch-up (count, delay, can fire).
             if ($LogonDelay) {
@@ -451,7 +490,7 @@ function Invoke-TaskRegistrar {
     if ($Repetition) {
         $trigger = New-ScheduledTaskTrigger -Once -At $At `
             -RepetitionInterval ([System.Xml.XmlConvert]::ToTimeSpan($Repetition))
-        $trigger.StartBoundary = ConvertTo-TaskLocalBoundary $At
+        $trigger.StartBoundary = ConvertTo-TaskLocalBoundary $At (Get-Date)
         $_when = "every $Repetition from $At"
         if ($_logon) {
             $trigger = @($trigger, $_logon)
