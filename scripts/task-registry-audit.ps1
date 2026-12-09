@@ -849,6 +849,18 @@ if ($SelfTest) {
     Check 'clock: utc instant is drift' ((Get-TaskClockDrift (Trig 'MSFT_TaskDailyTrigger' $true $null $null $null '2026-09-20T07:30:00-06:00') '08:30') -match 'UTC instant') 'True'
     Check 'clock: wrong local slot is drift' (Get-TaskClockDrift (Trig 'MSFT_TaskDailyTrigger' $true $null $null $null '2026-12-07T07:30:00') '08:30') 'it fires at 07:30 local, the registrar says 08:30'
     Check 'clock: an unreadable start is drift' ((Get-TaskClockDrift (Trig 'MSFT_TaskDailyTrigger' $true $null $null $null $null) '08:30') -match 'unreadable') 'True'
+    # A repeating task's interval must already be running (_registrar.ps1 Get-TaskRepeatStartDrift):
+    # the 2026-12-07 shape -- registered 00:08, anchored 08:35 the same day -- is a hole until 08:35.
+    $_now = [datetime]::new(2026, 12, 7, 0, 8, 0)
+    Check 'repeat start: anchored in the past is running' ($null -eq (Get-TaskRepeatStartDrift (Trig 'MSFT_TaskTimeTrigger' $true $null 'PT1H' $null '2026-12-06T08:35:00') $_now)) 'True'
+    Check 'repeat start: anchored later today is a hole' (Get-TaskRepeatStartDrift (Trig 'MSFT_TaskTimeTrigger' $true $null 'PT1H' $null '2026-12-07T08:35:00') $_now) "its repetition does not start until 2026-12-07T08:35:00 -- nothing fires before then"
+    Check 'repeat start: an unreadable start is drift' ((Get-TaskRepeatStartDrift (Trig 'MSFT_TaskTimeTrigger' $true $null 'PT1H' $null $null) $_now) -match 'unreadable') 'True'
+    # ...and the registrar writes the past anchor: before -At it is yesterday's, after it today's,
+    # at the same wall-clock slot (so Get-TaskClockDrift's HH:mm still reads current).
+    $_today = [datetime]::Parse('08:35')
+    Check 'repeat anchor: before -At is yesterday' (ConvertTo-TaskLocalBoundary '08:35' $_today.AddMinutes(-1)) ($_today.AddDays(-1).ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture))
+    Check 'repeat anchor: at -At is today' (ConvertTo-TaskLocalBoundary '08:35' $_today) ($_today.ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture))
+    Check 'repeat anchor: no -NotAfter keeps today (daily and weekly slots)' (ConvertTo-TaskLocalBoundary '08:35') ($_today.ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture))
     # -- REGISTRAR DISCOVERY, both directions, against a real git repo: a tracked registrar at
     # any depth is found; an untracked one, a file in a worktree-shaped dir (.git is a FILE) and
     # a non-registrar are not; a repo git cannot list lands in .Failed, never silently empty.
