@@ -11,8 +11,9 @@
 #
 # THE APP ACTS, NO PAT: the owner's GitHub App mints the push token, and the repo variable
 # PR_TOKEN_SOURCE=app-required means the PAT is never read -- this repo has none. The App's id and
-# key reach the reusable under the names it already knows (`secrets: inherit` below, and its own
-# read of the id variable when `app-client-id` is empty) -- docs/pr-ops/push-token.md in ci-kit. An App that cannot mint is a RED run, named.
+# key are MAPPED below under the reusable's generic names (variable APP_CLIENT_ID -> input
+# `app-client-id`, secret APP_PRIVATE_KEY -> secret `app-private-key`; ci-kit's deprecated aliases
+# go away in v2) -- docs/pr-ops/push-token.md in ci-kit. An App that cannot mint is a RED run, named.
 # GITHUB_TOKEN is not a fallback: a push made with it fires no workflow, so every updated PR
 # would wait on checks that never start.
 name: pr-autoupdate
@@ -96,6 +97,8 @@ jobs:
       # `auto` (ci-kit v1.113.0): the branch-protection required contexts, read every run -- no copy
       # here to drift (the hand-kept list missed a context once one was added to protection).
       required-checks: auto
-    # inherit: this repo's only secret is the App key, under the name the reusable declares; the
-    # App id is the reusable's own variable fallback (app-client-id left empty).
-    secrets: inherit
+      # the App's id (a client id or app id both mint); with the key below, the generic pair
+      app-client-id: ${{ vars.APP_CLIENT_ID }}
+    # mapped, never inherited: a repo secret name cannot hold the reusable's hyphenated name
+    secrets:
+      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
